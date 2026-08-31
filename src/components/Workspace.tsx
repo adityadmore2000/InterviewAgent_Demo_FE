@@ -291,12 +291,19 @@ export const Workspace: React.FC<WorkspaceProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Live Skill Simulator Modal */}
+      {/* Live Skill Simulator & Voice Interview Modal */}
       <AnimatePresence>
         {isSimulatorOpen && (
           <SimulatorModal
             document={document}
+            sessionId={sessionId}
+            designMd={designMd}
             onClose={() => setIsSimulatorOpen(false)}
+            onFixWithAgent={(issue) => {
+              setIsSimulatorOpen(false);
+              setIsDrawerCollapsed(false);
+              handleSendMessage(`Please fix this schema validation finding: ${issue}`);
+            }}
           />
         )}
       </AnimatePresence>

@@ -17,6 +17,14 @@ export default defineConfig(() => {
           target: 'http://127.0.0.1:7860',
           changeOrigin: true,
         },
+        '/start': {
+          target: 'http://127.0.0.1:7860',
+          changeOrigin: true,
+        },
+        '/sessions': {
+          target: 'http://127.0.0.1:7860',
+          changeOrigin: true,
+        },
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâ€”file watching is disabled to prevent flickering during agent edits.

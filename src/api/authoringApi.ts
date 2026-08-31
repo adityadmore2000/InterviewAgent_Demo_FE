@@ -8,11 +8,24 @@ import { InterviewerSkillDocument } from '../types';
 const CANDIDATE_URLS: string[] = Array.from(
   new Set(
     [
-      import.meta.env.VITE_API_BASE_URL,
+      (import.meta as any).env?.VITE_API_BASE_URL
+        ? `${(import.meta as any).env.VITE_API_BASE_URL}/api/authoring`
+        : '',
       '/api/authoring',
       'http://localhost:7860/api/authoring',
       'http://127.0.0.1:7860/api/authoring',
     ].filter(Boolean) as string[]
+  )
+);
+
+const CANDIDATE_SERVER_ROOTS: string[] = Array.from(
+  new Set(
+    [
+      (import.meta as any).env?.VITE_API_BASE_URL || '',
+      '',
+      'http://localhost:7860',
+      'http://127.0.0.1:7860',
+    ].filter((s) => typeof s === 'string') as string[]
   )
 );
 
@@ -283,3 +296,158 @@ export async function projectAuthoringDesign(params: {
 
   return res.json();
 }
+
+export interface TestInterviewResponseDTO {
+  valid: boolean;
+  status: 'VALIDATED' | 'PARSE_ERROR' | 'VALIDATION_ERROR' | string;
+  session_id?: string;
+  skill_id?: string;
+  skill_version?: string;
+  diagnostics: Array<{
+    code: string;
+    message: string;
+    severity: string;
+    line?: number;
+    entity_id?: string;
+  }>;
+  findings: Array<{
+    code: string;
+    message: string;
+    severity: string;
+    category: string;
+    entity_id?: string;
+  }>;
+  message?: string;
+  fe_document?: InterviewerSkillDocument | null;
+}
+
+/**
+ * Validates the schema model on the backend and prepares the active skill for testing.
+ */
+export async function validateAndTestInterview(params: {
+  sessionId?: string | null;
+  feDocument?: InterviewerSkillDocument;
+  designMd?: string;
+}): Promise<TestInterviewResponseDTO> {
+  const endpoint = params.sessionId
+    ? `/sessions/${params.sessionId}/test_interview`
+    : '/test_interview';
+
+  const res = await apiFetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fe_document: params.feDocument,
+      design_md: params.designMd,
+      user_id: 'candidate_user',
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`Test interview validation failed (${res.status}): ${errBody}`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Initializes a SmallWebRTC voice session on the backend server.
+ */
+export async function startWebRtcVoiceSession(params: {
+  skillId: string;
+  skillVersion?: string;
+  userId?: string;
+}): Promise<{ sessionId: string; iceConfig?: { iceServers?: RTCIceServer[] } }> {
+  let lastErr: any = null;
+  for (const root of CANDIDATE_SERVER_ROOTS) {
+    try {
+      const url = `${root}/start`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enableDefaultIceServers: true,
+          skillId: params.skillId,
+          skillVersion: params.skillVersion || '1.0.0',
+          userId: params.userId || 'candidate_user',
+        }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      const text = await res.text().catch(() => '');
+      lastErr = new Error(`HTTP ${res.status}: ${text}`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Failed to start WebRTC session on voice server.');
+}
+
+/**
+ * Sends WebRTC SDP offer to negotiate audio peer connection with Google ADK / voice.py.
+ */
+export async function sendWebRtcOffer(
+  sessionId: string,
+  sdp: string,
+  type: string
+): Promise<{ sdp: string; type: string; pc_id: string }> {
+  let lastErr: any = null;
+  for (const root of CANDIDATE_SERVER_ROOTS) {
+    try {
+      const url = `${root}/sessions/${sessionId}/api/offer`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sdp,
+          type,
+          pc_id: null,
+          restart_pc: false,
+        }),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      const text = await res.text().catch(() => '');
+      lastErr = new Error(`HTTP ${res.status}: ${text}`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Failed to negotiate WebRTC SDP offer with voice server.');
+}
+
+/**
+ * Trickles an ICE candidate to the backend WebRTC peer connection.
+ */
+export async function sendIceCandidate(
+  sessionId: string,
+  pcId: string,
+  candidate: RTCIceCandidate
+): Promise<void> {
+  for (const root of CANDIDATE_SERVER_ROOTS) {
+    try {
+      const url = `${root}/sessions/${sessionId}/api/offer`;
+      await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pc_id: pcId,
+          candidates: [
+            {
+              candidate: candidate.candidate,
+              sdp_mid: candidate.sdpMid,
+              sdp_mline_index: candidate.sdpMLineIndex,
+            },
+          ],
+        }),
+      });
+      return;
+    } catch {
+      // Non-blocking ICE trickle candidate
+    }
+  }
+}
+
