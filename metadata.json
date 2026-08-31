@@ -1,0 +1,8 @@
+{
+  "name": "Remix Interviewer Skill Design Workspace",
+  "description": "A collaborative AI design workspace for architecting, refining, and visualizing specialized interviewer skills.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
