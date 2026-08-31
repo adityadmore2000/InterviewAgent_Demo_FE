@@ -146,22 +146,32 @@ export const DesignAgentDrawer: React.FC<DesignAgentDrawerProps> = ({
       />
 
       {/* Quick suggestions pills */}
-      <div className="px-3 pt-2 pb-1 bg-zinc-950/40 border-t border-zinc-800/40 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        <span className="text-[10px] text-zinc-500 font-mono shrink-0 flex items-center gap-1">
-          <Zap className="h-2.5 w-2.5 text-zinc-400" />
-          Quick:
-        </span>
-        {FOLLOW_UP_SUGGESTIONS.slice(0, 3).map((sug, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => handleSelectQuickSuggestion(sug)}
-            className="shrink-0 text-[11px] px-2 py-1 rounded bg-zinc-800/60 hover:bg-zinc-800 border border-zinc-750 text-zinc-300 hover:text-zinc-100 transition-colors whitespace-nowrap"
-          >
-            {sug}
-          </button>
-        ))}
-      </div>
+      {(() => {
+        const latestAgentMsg = [...messages].reverse().find((m) => m.sender === 'agent');
+        const quickSuggestions =
+          latestAgentMsg?.suggestedActions && latestAgentMsg.suggestedActions.length > 0
+            ? latestAgentMsg.suggestedActions.slice(0, 4)
+            : FOLLOW_UP_SUGGESTIONS.slice(0, 3);
+
+        return (
+          <div className="px-3 pt-2 pb-1 bg-zinc-950/40 border-t border-zinc-800/40 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span className="text-[10px] text-zinc-500 font-mono shrink-0 flex items-center gap-1">
+              <Zap className="h-2.5 w-2.5 text-zinc-400" />
+              Quick:
+            </span>
+            {quickSuggestions.map((sug, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => handleSelectQuickSuggestion(sug)}
+                className="shrink-0 text-[11px] px-2 py-1 rounded bg-zinc-800/60 hover:bg-zinc-800 border border-zinc-750 text-zinc-300 hover:text-zinc-100 transition-colors whitespace-nowrap"
+              >
+                {sug}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Bottom Composer */}
       <div className="p-3 bg-zinc-950/90 border-t border-zinc-800/80">

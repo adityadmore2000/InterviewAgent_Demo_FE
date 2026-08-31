@@ -8,7 +8,9 @@ import {
   FileText,
   Clock,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  Loader2,
+  ShieldCheck
 } from 'lucide-react';
 import { InterviewerSkillDocument } from '../types';
 
@@ -19,6 +21,9 @@ interface DocumentToolbarProps {
   onOpenSimulator: () => void;
   onOpenSpecModal: () => void;
   onExportMarkdown: () => void;
+  onProceed?: () => void;
+  isProceeding?: boolean;
+  proceedStatus?: string | null;
 }
 
 export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
@@ -28,6 +33,9 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
   onOpenSimulator,
   onOpenSpecModal,
   onExportMarkdown,
+  onProceed,
+  isProceeding = false,
+  proceedStatus = null,
 }) => {
   const totalMinutes = document.stages.reduce((acc, s) => acc + s.durationMinutes, 0);
 
@@ -56,6 +64,18 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           <span className="hidden md:inline-flex text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">
             {document.version}
           </span>
+          {proceedStatus && (
+            <span className={`hidden lg:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border ${
+              proceedStatus === 'PUBLISHED' || proceedStatus === 'VALIDATED'
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                : proceedStatus === 'ESCALATED'
+                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+            }`}>
+              <CheckCircle2 className="h-3 w-3" />
+              <span>{proceedStatus}</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -68,6 +88,30 @@ export const DocumentToolbar: React.FC<DocumentToolbarProps> = ({
           <span>•</span>
           <span>{document.stages.length} stages</span>
         </div>
+
+        {/* Proceed / Validate Button */}
+        {onProceed && (
+          <button
+            id="proceed-validate-btn"
+            type="button"
+            onClick={onProceed}
+            disabled={isProceeding}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-950/60 hover:bg-indigo-900/70 border border-indigo-700/60 text-xs text-indigo-200 transition-colors shadow-sm disabled:opacity-50"
+            title="Validate policies and generate runtime SkillPackage"
+          >
+            {isProceeding ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                <span>Validating...</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Proceed & Validate</span>
+              </>
+            )}
+          </button>
+        )}
 
         {/* Spec Schema Button */}
         <button

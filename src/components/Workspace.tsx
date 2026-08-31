@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { InterviewerSkillDocument, ChatMessage, InterviewStage } from '../types';
 import { DesignAgentDrawer } from './DesignAgentDrawer';
@@ -7,65 +7,51 @@ import { DocumentEditor } from './DocumentEditor';
 import { DocumentOutline } from './DocumentOutline';
 import { SkillSpecModal } from './SkillSpecModal';
 import { SimulatorModal } from './SimulatorModal';
+import { postAuthoringMessage, syncAuthoringFeDocument, proceedAuthoringSession } from '../api/authoringApi';
 
 interface WorkspaceProps {
+  sessionId?: string | null;
+  initialDesignMd?: string;
+  initialMessages?: ChatMessage[];
   initialPrompt: string;
   skillDocument: InterviewerSkillDocument;
   onReset: () => void;
 }
 
 export const Workspace: React.FC<WorkspaceProps> = ({
+  sessionId,
+  initialDesignMd = '',
+  initialMessages = [],
   initialPrompt,
   skillDocument: initialDoc,
   onReset,
 }) => {
   const [document, setDocument] = useState<InterviewerSkillDocument>(initialDoc);
+  const [designMd, setDesignMd] = useState<string>(initialDesignMd);
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
+  const [isProceeding, setIsProceeding] = useState(false);
+  const [proceedStatus, setProceedStatus] = useState<string | null>(null);
   const [highlightedSectionId, setHighlightedSectionId] = useState<string | null>(null);
   const [activeOutlineSectionId, setActiveOutlineSectionId] = useState<string | null>('section-objective');
   const [isSpecModalOpen, setIsSpecModalOpen] = useState(false);
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
 
-  // Initialize conversation with the initial prompt and immediate agent response
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'msg-initial-user',
-      sender: 'user',
-      content: initialPrompt,
-      timestamp: 'Just now',
-      isInitialPrompt: true,
-    },
-    {
-      id: 'msg-initial-agent',
-      sender: 'agent',
-      content: `I've synthesized the structured interviewer document for ${initialDoc.title} (${initialDoc.seniority}).\n\nThe plan is organized into 6 core sections:\n1. Interview Objective & Competencies (${initialDoc.objective.coreCompetencies.length} items)\n2. Candidate Profile & Target Level\n3. Interviewer Persona & Directives (${initialDoc.persona.toneBadge})\n4. Ordered Interview Timeline (${initialDoc.stages.length} stages • ${initialDoc.stages.reduce((acc, s) => acc + s.durationMinutes, 0)}m)\n5. Scoring Rubric (${initialDoc.rubric.length} dimensions)\n6. Guardrails & Anti-Bias Policies\n\nWhat would you like to refine or test next?`,
-      timestamp: 'Just now',
-      suggestedActions: [
-        'Add a deep-dive architecture scaling stage',
-        'Tune persona to be more Socratic and challenging',
-        'Tighten timeline to 45-minute format',
-        'Add live coding fallback guardrail',
-      ],
-      attachedDocumentUpdates: [
-        {
-          sectionId: 'section-objective',
-          sectionTitle: '1. Objective',
-          description: `Configured ${initialDoc.objective.coreCompetencies.length} core competencies`,
-        },
-        {
-          sectionId: 'section-stages',
-          sectionTitle: '4. Structure',
-          description: `Generated ${initialDoc.stages.length} ordered interview phases`,
-        },
-        {
-          sectionId: 'section-rubric',
-          sectionTitle: '5. Rubric',
-          description: `Weighted 4-dimension scoring matrix`,
-        },
-      ],
-    },
-  ]);
+  // Initialize conversation history from backend or initial prompt
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    if (initialMessages && initialMessages.length > 0) {
+      return initialMessages;
+    }
+    return [
+      {
+        id: 'msg-initial-user',
+        sender: 'user',
+        content: initialPrompt,
+        timestamp: 'Just now',
+        isInitialPrompt: true,
+      },
+    ];
+  });
 
   // Handle keyboard shortcuts (⌘B to toggle drawer)
   useEffect(() => {
@@ -84,7 +70,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     setActiveOutlineSectionId(sectionId);
     setHighlightedSectionId(sectionId);
 
-    const el = document.getElementById ? window.document.getElementById(sectionId) : null;
+    const el = window.document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -94,7 +80,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     }, 2400);
   };
 
-  const handleSendMessage = (userText: string) => {
+  const handleSendMessage = async (userText: string) => {
     const userMsg: ChatMessage = {
       id: 'msg-' + Date.now(),
       sender: 'user',
@@ -105,198 +91,134 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     setIsThinking(true);
 
-    // Mock intelligent agent design response & document refinement
-    setTimeout(() => {
-      let agentReply = '';
-      let updates: { sectionId: string; sectionTitle: string; description: string }[] = [];
-      let newSuggested: string[] = [];
+    if (sessionId) {
+      try {
+        const reply = await postAuthoringMessage(sessionId, userText);
 
-      const lower = userText.toLowerCase();
+        if (reply.fe_document) {
+          setDocument(reply.fe_document);
+        }
+        if (reply.design_md) {
+          setDesignMd(reply.design_md);
+        }
 
-      if (lower.includes('guardrail') || lower.includes('hint') || lower.includes('safety') || lower.includes('bias') || lower.includes('policy')) {
-        agentReply = `I've updated the Guardrails & Safety Policies section. Added standardized 3-tier progressive hint escalation thresholds and explicit anti-bias evaluation requirements.`;
-        updates = [
-          {
-            sectionId: 'section-guardrails',
-            sectionTitle: '6. Guardrails',
-            description: 'Configured 3-tier hint escalation & anti-bias logging',
-          },
-        ];
-        newSuggested = [
-          'Add non-disclosure policy checks',
-          'Calibrate candidate timeout to 3 minutes',
-          'Test in live simulator',
-        ];
-
-        setDocument((prev) => ({
-          ...prev,
-          guardrails: {
-            ...prev.guardrails,
-            hintEscalationPolicy:
-              'Tier 1 (Nudge): Clarify problem domain constraint. Tier 2 (Directional): Suggest exploring decoupled message broker or caching. Tier 3 (Structural): Provide concrete failure scenario prompt.',
-            biasProtections: [
-              ...prev.guardrails.biasProtections,
-              'Log rubric signals with anonymized candidate identifiers',
-            ],
-          },
-          lastUpdated: 'Just now',
-        }));
-        handleScrollToSection('section-guardrails');
-
-      } else if (lower.includes('persona') || lower.includes('tone') || lower.includes('socratic') || lower.includes('challeng')) {
-        agentReply = `Adjusted Section 3 (Interviewer Persona). The interviewer will adopt a rigorous Socratic inquiry style, actively challenging architectural assumptions and probing secondary failure cascades without giving away answers.`;
-        updates = [
-          {
-            sectionId: 'section-persona',
-            sectionTitle: '3. Persona',
-            description: 'Tuned tone to Socratic & Rigorous with edge-case follow-up directives',
-          },
-        ];
-        newSuggested = [
-          'Add candidate empathy guardrails',
-          'Test interviewer tone in live simulator',
-          'Review updated rubric weights',
-        ];
-
-        setDocument((prev) => ({
-          ...prev,
-          persona: {
-            ...prev.persona,
-            toneBadge: 'Socratic & Rigorous',
-            styleDescription:
-              'Deep Socratic interviewer actively pressure-testing architectural assumptions, edge-case failure cascades, and SLA trade-offs with composure and professional empathy.',
-            socraticDirective:
-              'When the candidate makes an architectural claim (e.g., "we will just use Redis"), ask them to justify throughput limits, evictions, and cache-stampede mitigation before accepting the answer.',
-          },
-          lastUpdated: 'Just now',
-        }));
-        handleScrollToSection('section-persona');
-
-      } else if (lower.includes('timeline') || lower.includes('45') || lower.includes('time') || lower.includes('condens')) {
-        agentReply = `I've recalibrated the interview timeline into a 45-minute format by rebalancing stage durations:\n• Stage 1 (0-5m): Problem Scoping\n• Stage 2 (5-20m): High-Level Architecture\n• Stage 3 (20-35m): Scaling & Resilience\n• Stage 4 (35-45m): Trade-offs & Candidate Q&A.`;
-        updates = [
-          {
-            sectionId: 'section-stages',
-            sectionTitle: '4. Structure',
-            description: 'Rebalanced 4 stages to 45 min total',
-          },
-        ];
-        newSuggested = [
-          'Adjust question depth for 45m timebox',
-          'Review rubric dimension weights',
-          'Run live test in simulator',
-        ];
-
-        setDocument((prev) => ({
-          ...prev,
-          stages: prev.stages.map((st, i) => {
-            if (i === 0) return { ...st, durationMinutes: 5 };
-            if (i === 1) return { ...st, durationMinutes: 15 };
-            if (i === 2) return { ...st, durationMinutes: 15 };
-            return { ...st, durationMinutes: 10 };
-          }),
-          totalDurationMinutes: 45,
-          lastUpdated: 'Just now',
-        }));
-        handleScrollToSection('section-stages');
-
-      } else if (lower.includes('stage') || lower.includes('scaling') || lower.includes('add phase') || lower.includes('deep dive')) {
-        const newOrder = document.stages.length + 1;
-        const newStage: InterviewStage = {
-          id: 'stage-' + Date.now(),
-          order: newOrder,
-          title: `Phase ${newOrder}: Deep Scaling & Fault Domain Resilience`,
-          durationMinutes: 15,
-          purpose: 'Assess distributed system resilience under extreme multi-region traffic spikes and vendor outages.',
-          keyQuestions: [
-            'How do you isolate blast radius when a primary database partition becomes unresponsive?',
-            'What circuit breaker patterns and fallback caches are deployed?',
-          ],
-          adaptiveProbes: [
-            {
-              id: 'probe-' + Date.now(),
-              trigger: 'If candidate relies solely on automatic cloud auto-scaling',
-              followUp: 'Auto-scaling takes 2-4 minutes to boot new replicas. How do you protect downstream services during those first 180 seconds?',
-            },
-          ],
-          evaluationFocus: 'Graceful degradation and fault domain decoupling.',
+        const agentMsg: ChatMessage = {
+          id: 'agent-' + Date.now(),
+          sender: 'agent',
+          content: reply.agent_message,
+          timestamp: 'Just now',
+          suggestedActions: reply.suggested_actions || [],
         };
 
-        agentReply = `I've added a new interview stage: "Stage ${newOrder}: Deep Scaling & Fault Domain Resilience" with calibrated questions and adaptive probes.`;
-        updates = [
-          {
-            sectionId: 'section-stages',
-            sectionTitle: `4. Stage ${newOrder}`,
-            description: 'Added Deep Scaling & Resilience assessment stage',
-          },
-        ];
-        newSuggested = [
-          'Test new scaling stage in simulator',
-          'Adjust rubric scoring signals',
-          'Export document spec',
-        ];
-
-        setDocument((prev) => ({
+        setMessages((prev) => [...prev, agentMsg]);
+        setIsThinking(false);
+        return;
+      } catch (err) {
+        console.error('Design agent API call failed:', err);
+        setMessages((prev) => [
           ...prev,
-          stages: [...prev.stages, newStage],
-          lastUpdated: 'Just now',
-        }));
-        handleScrollToSection('section-stages');
-
-      } else {
-        agentReply = `I've incorporated your feedback into the interviewer skill document. The active sections have been updated and calibrated to reflect these requirements.`;
-        updates = [
           {
-            sectionId: 'section-objective',
-            sectionTitle: 'Document Refined',
-            description: 'Applied user guidance across interview structure',
+            id: 'agent-err-' + Date.now(),
+            sender: 'agent',
+            content: `⚠️ Failed to reach the ADK Design Agent (${err instanceof Error ? err.message : String(err)}). Please ensure the backend server is running on http://localhost:7860.`,
+            timestamp: 'Just now',
           },
-        ];
-        newSuggested = [
-          'Test in live interview simulator',
-          'Export document as Markdown / JSON spec',
-          'Refine evaluation rubric scoring weights',
-        ];
+        ]);
+        setIsThinking(false);
+        return;
+      }
+    } else {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: 'agent-err-' + Date.now(),
+          sender: 'agent',
+          content: '⚠️ No active backend session ID. Please start a session with the backend server running.',
+          timestamp: 'Just now',
+        },
+      ]);
+      setIsThinking(false);
+    }
+  };
+
+  const handleUpdateDocument = async (updated: InterviewerSkillDocument) => {
+    setDocument(updated);
+
+    if (sessionId) {
+      try {
+        const syncRes = await syncAuthoringFeDocument(sessionId, updated);
+        if (syncRes.design_md) {
+          setDesignMd(syncRes.design_md);
+        }
+      } catch (err) {
+        console.warn('Failed to sync document changes to backend:', err);
+      }
+    }
+  };
+
+  const handleProceed = async () => {
+    if (!sessionId) {
+      setProceedStatus('ERROR');
+      return;
+    }
+
+    setIsProceeding(true);
+    try {
+      const res = await proceedAuthoringSession(sessionId);
+      setProceedStatus(res.status);
+      if (res.fe_document) {
+        setDocument(res.fe_document);
+      }
+
+      let agentSummary = '';
+      if (res.status === 'PUBLISHED') {
+        agentSummary = `Skill package published successfully! Skill ID: \`${res.skill_id}\` (Version: \`${res.skill_version}\`). All policies and coverage checks passed cleanly.`;
+      } else if (res.status === 'VALIDATED') {
+        agentSummary = `Design validated successfully! All rubric coverage, timing, and safety policies are satisfied.`;
+      } else if (res.status === 'ESCALATED') {
+        const findingsList = res.findings.map((f) => `• [${f.code}] ${f.message}`).join('\n');
+        agentSummary = `Validation requires user review:\n${findingsList}`;
+      } else {
+        agentSummary = `Validation encountered diagnostic errors. Please review the design document syntax.`;
       }
 
       setMessages((prev) => [
         ...prev,
         {
-          id: 'agent-' + Date.now(),
+          id: 'proceed-' + Date.now(),
           sender: 'agent',
-          content: agentReply,
+          content: agentSummary,
           timestamp: 'Just now',
-          attachedDocumentUpdates: updates,
-          suggestedActions: newSuggested,
+          suggestedActions: [
+            'Test in live simulator',
+            'Export SKILL package',
+            'Review scoring rubric',
+          ],
         },
       ]);
-      setIsThinking(false);
-    }, 850);
+    } catch (err) {
+      console.error('Proceed call failed:', err);
+      setProceedStatus('ERROR');
+    } finally {
+      setIsProceeding(false);
+    }
   };
 
   const handleExportMarkdown = () => {
-    const totalMinutes = document.stages.reduce((acc, s) => acc + s.durationMinutes, 0);
-    const md = `# ${document.title}
-Target Role: ${document.targetRole} (${document.seniority})
-Domain: ${document.domain} | Total Duration: ${totalMinutes}m
+    const content = designMd && designMd.trim().length > 0 ? designMd : (
+      `# ${document.title}\n` +
+      `Target Role: ${document.targetRole} (${document.seniority})\n` +
+      `Domain: ${document.domain} | Total Duration: ${document.totalDurationMinutes}m\n\n` +
+      `## 1. Objective\n${document.objective.summary}\n\n` +
+      `## 2. Candidate Profile\n${document.candidateProfile.experienceLevel}\n\n` +
+      `## 3. Interviewer Persona\n${document.persona.styleDescription}\n\n` +
+      `## 4. Stages\n` +
+      document.stages.map((s) => `### Stage ${s.order}: ${s.title} (${s.durationMinutes}m)\n${s.purpose}`).join('\n\n') +
+      `\n\n## 5. Rubric\n` +
+      document.rubric.map((r) => `- **${r.dimension}** (${r.weight}%): ${r.description}`).join('\n')
+    );
 
-## 1. Objective
-${document.objective.summary}
-
-## 2. Candidate Profile
-${document.candidateProfile.experienceLevel}
-
-## 3. Interviewer Persona
-${document.persona.styleDescription}
-
-## 4. Stages
-${document.stages.map((s) => `### Stage ${s.order}: ${s.title} (${s.durationMinutes}m)\n${s.purpose}`).join('\n\n')}
-
-## 5. Rubric
-${document.rubric.map((r) => `- **${r.dimension}** (${r.weight}%): ${r.description}`).join('\n')}
-`;
-
-    const blob = new Blob([md], { type: 'text/markdown' });
+    const blob = new Blob([content], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = window.document.createElement('a');
     a.href = url;
@@ -333,13 +255,16 @@ ${document.rubric.map((r) => `- **${r.dimension}** (${r.weight}%): ${r.descripti
           onOpenSimulator={() => setIsSimulatorOpen(true)}
           onOpenSpecModal={() => setIsSpecModalOpen(true)}
           onExportMarkdown={handleExportMarkdown}
+          onProceed={handleProceed}
+          isProceeding={isProceeding}
+          proceedStatus={proceedStatus}
         />
 
         {/* Workspace Body: Document Editor (Left) + Document Outline (Right) */}
         <div className="flex-1 flex overflow-hidden">
           <DocumentEditor
             document={document}
-            onUpdateDocument={(updated) => setDocument(updated)}
+            onUpdateDocument={handleUpdateDocument}
             highlightedSectionId={highlightedSectionId}
             onAskAgentAboutSection={(prompt) => handleSendMessage(prompt)}
           />
@@ -360,6 +285,7 @@ ${document.rubric.map((r) => `- **${r.dimension}** (${r.weight}%): ${r.descripti
         {isSpecModalOpen && (
           <SkillSpecModal
             document={document}
+            designMd={designMd}
             onClose={() => setIsSpecModalOpen(false)}
           />
         )}

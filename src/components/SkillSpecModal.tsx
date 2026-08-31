@@ -5,10 +5,15 @@ import { InterviewerSkillDocument } from '../types';
 
 interface SkillSpecModalProps {
   document: InterviewerSkillDocument | null;
+  designMd?: string;
   onClose: () => void;
 }
 
-export const SkillSpecModal: React.FC<SkillSpecModalProps> = ({ document, onClose }) => {
+export const SkillSpecModal: React.FC<SkillSpecModalProps> = ({
+  document,
+  designMd,
+  onClose,
+}) => {
   if (!document) return null;
 
   const [activeTab, setActiveTab] = useState<'json' | 'prompt'>('prompt');
@@ -18,7 +23,7 @@ export const SkillSpecModal: React.FC<SkillSpecModalProps> = ({ document, onClos
 
   const totalMinutes = document.stages.reduce((acc, s) => acc + s.durationMinutes, 0);
 
-  const markdownPrompt = `# INTERVIEWER SKILL SPECIFICATION
+  const fallbackMarkdown = `# INTERVIEWER SKILL SPECIFICATION
 ## Title: ${document.title}
 ## Target Role: ${document.targetRole} (${document.seniority})
 ## Domain: ${document.domain}
@@ -106,7 +111,8 @@ ${document.guardrails.prohibitedTopics.map((t) => `  * [BLOCKED] ${t}`).join('\n
   ${document.guardrails.timeoutProtocol}
 `;
 
-  const currentContent = activeTab === 'json' ? jsonContent : markdownPrompt;
+  const markdownContent = designMd && designMd.trim().length > 0 ? designMd : fallbackMarkdown;
+  const currentContent = activeTab === 'json' ? jsonContent : markdownContent;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(currentContent);
@@ -119,7 +125,7 @@ ${document.guardrails.prohibitedTopics.map((t) => `  * [BLOCKED] ${t}`).join('\n
       type: activeTab === 'json' ? 'application/json' : 'text/markdown',
     });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = window.document.createElement('a');
     a.href = url;
     a.download = `${document.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${activeTab === 'json' ? 'json' : 'md'}`;
     a.click();
@@ -159,7 +165,7 @@ ${document.guardrails.prohibitedTopics.map((t) => `  * [BLOCKED] ${t}`).join('\n
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
-                <span>Document Markdown</span>
+                <span>design.md (Markdown)</span>
               </button>
               <button
                 type="button"
@@ -171,7 +177,7 @@ ${document.guardrails.prohibitedTopics.map((t) => `  * [BLOCKED] ${t}`).join('\n
                 }`}
               >
                 <Code className="h-3.5 w-3.5" />
-                <span>JSON Schema</span>
+                <span>fe_document (JSON)</span>
               </button>
             </div>
           </div>
@@ -221,7 +227,7 @@ ${document.guardrails.prohibitedTopics.map((t) => `  * [BLOCKED] ${t}`).join('\n
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-500 font-mono bg-zinc-950/80">
-          <span>Format: {activeTab.toUpperCase()}</span>
+          <span>Format: {activeTab === 'prompt' ? 'design.md (AST Markdown)' : 'InterviewerSkillDocument (JSON)'}</span>
           <span>Interviewer Skill Document • Version {document.version}</span>
         </div>
       </motion.div>
